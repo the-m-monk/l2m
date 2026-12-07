@@ -6,6 +6,7 @@ mod mprotect;
 mod rt_sigprocmask;
 mod set_tid_address;
 mod setgid;
+mod setuid;
 
 use std::sync::atomic::AtomicU64;
 
@@ -38,6 +39,7 @@ pub(super) fn dispatch(
         96 => Ok(set_tid_address::handle(state, arguments[0])),
         135 => Ok(rt_sigprocmask::handle(state, arguments)),
         144 => setgid::handle(arguments[0]),
+        146 => setuid::handle(arguments[0]),
         174 => Ok(getuid::handle()),
         176 => Ok(getgid::handle()),
         214 => Ok(brk::handle(state, arguments[0])),
