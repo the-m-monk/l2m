@@ -5,4 +5,5 @@ edition = "2024"
 
 [dependencies]
 nix = { version = "0.32.0", features = ["socket", "uio", "fs"] }
+object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std"] }
 toml = "1.2.3"

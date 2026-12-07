@@ -8,8 +8,12 @@ use std::{
 
 pub fn load(prefix: &Path, path: &Path) -> io::Result<ElfContext> {
     let path = resolve(prefix, path)?;
-    let elf = svcpatch::patch(&path)?;
-    Ok(ElfContext { path, elf })
+    let patched = svcpatch::patch(&path)?;
+    Ok(ElfContext {
+        path,
+        elf: patched.elf,
+        breakpoints: patched.breakpoints,
+    })
 }
 
 fn resolve(prefix: &Path, path: &Path) -> io::Result<PathBuf> {

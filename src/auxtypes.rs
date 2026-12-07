@@ -13,6 +13,14 @@ pub struct GlobalState {
 pub struct ElfContext {
     pub path: PathBuf,
     pub elf: Vec<u8>,
+    pub breakpoints: Vec<Breakpoint>,
+}
+
+pub struct Breakpoint {
+    pub address: u64,
+    pub file_offset: usize,
+    pub original_instruction: [u8; 4],
+    pub patched_instruction: [u8; 4],
 }
 
 impl GlobalState {
