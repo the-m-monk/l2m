@@ -1,11 +1,16 @@
 use crate::auxtypes::GlobalState;
+use nix::libc;
 use std::{
     env, fs, io,
-    os::unix::{fs::MetadataExt, net::UnixListener},
+    os::{
+        fd::AsRawFd,
+        unix::{fs::MetadataExt, net::UnixListener},
+    },
     path::{Path, PathBuf},
-    process::Command,
-    thread,
+    process::{Child, Command},
 };
+
+const INIT_CHECK_INTERVAL_MS: libc::c_int = 100;
 
 pub fn main(state: &GlobalState) -> io::Result<()> {
     let path = state.socket_path()?;
@@ -16,20 +21,56 @@ pub fn main(state: &GlobalState) -> io::Result<()> {
         )
     })?;
     let _socket_path = OwnedSocketPath::new(path)?;
-    let mut init = Command::new(env::current_exe()?).arg("--init").spawn()?;
-    thread::spawn(move || {
-        let _ = init.wait();
-    });
+    listener.set_nonblocking(true)?;
+    let mut init = InitProcess(Command::new(env::current_exe()?).arg("--init").spawn()?);
 
-    for connection in listener.incoming() {
-        let _connection = match connection {
-            Ok(connection) => connection,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+    loop {
+        if let Some(status) = init.0.try_wait()? {
+            return Err(io::Error::other(format!("Init process exited: {status}")));
+        }
+        let mut socket = libc::pollfd {
+            fd: listener.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let result = unsafe { libc::poll(&mut socket, 1, INIT_CHECK_INTERVAL_MS) };
+        if result < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
+        }
+        if result == 0 {
+            continue;
+        }
+        if socket.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+            return Err(io::Error::other("Kernel socket polling failed"));
+        }
+        let _connection = match listener.accept() {
+            Ok((connection, _)) => connection,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                ) =>
+            {
+                continue;
+            }
             Err(error) => return Err(error),
         };
     }
+}
 
-    Ok(())
+struct InitProcess(Child);
+
+impl Drop for InitProcess {
+    fn drop(&mut self) {
+        if self.0.try_wait().ok().flatten().is_none() {
+            let _ = self.0.kill();
+        }
+        let _ = self.0.wait();
+    }
 }
 
 struct OwnedSocketPath {
