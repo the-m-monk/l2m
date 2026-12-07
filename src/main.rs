@@ -1,10 +1,14 @@
 pub mod auxtypes;
 pub mod ipc;
 mod kernel;
+mod ttyattach;
 mod user;
 
 use auxtypes::GlobalState;
-use std::{env, fs, io, path::PathBuf};
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+};
 
 fn main() -> io::Result<()> {
     let home = env::var_os("HOME")
@@ -46,9 +50,24 @@ fn main() -> io::Result<()> {
     };
 
     let kernel = state.stdargs.iter().skip(1).any(|arg| arg == "--kernel");
+    let mut tty = None;
+    let mut args = state.stdargs.iter().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--ttyattach" {
+            let device = args.next().filter(|arg| !arg.starts_with("--"));
+            tty = Some(Path::new(device.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "--ttyattach requires a device path, for example /dev/ttyS0",
+                )
+            })?));
+        }
+    }
 
     if kernel {
         kernel::main(&state)
+    } else if let Some(device) = tty {
+        ttyattach::main(&state, device)
     } else {
         user::main(&mut state)
     }
