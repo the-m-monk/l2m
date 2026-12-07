@@ -49,26 +49,18 @@ fn main() -> io::Result<()> {
         elf_context: None,
     };
 
-    let kernel = state.stdargs.iter().skip(1).any(|arg| arg == "--kernel");
-    let mut tty = None;
-    let mut args = state.stdargs.iter().skip(1);
-    while let Some(arg) = args.next() {
-        if arg == "--ttyattach" {
-            let device = args.next().filter(|arg| !arg.starts_with("--"));
-            tty = Some(Path::new(device.ok_or_else(|| {
+    match state.stdargs.get(1).map(String::as_str) {
+        Some("--kernel") => kernel::main(&state),
+        Some("--ttyattach") => {
+            let device = state.stdargs.get(2).filter(|arg| !arg.starts_with("--"));
+            let device = Path::new(device.ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "--ttyattach requires a device path, for example /dev/ttyS0",
                 )
-            })?));
+            })?);
+            ttyattach::main(&state, device)
         }
-    }
-
-    if kernel {
-        kernel::main(&state)
-    } else if let Some(device) = tty {
-        ttyattach::main(&state, device)
-    } else {
-        user::main(&mut state)
+        _ => user::main(&mut state),
     }
 }

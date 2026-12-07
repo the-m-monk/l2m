@@ -44,6 +44,10 @@ const HWCAP_ASIMD: usize = 1 << 1;
 
 pub fn load(prefix: &Path, path: &Path) -> io::Result<ElfContext> {
     let argv = [path.as_os_str().to_owned()];
+    load_with_argv(prefix, path, &argv)
+}
+
+pub fn load_with_argv(prefix: &Path, path: &Path, argv: &[OsString]) -> io::Result<ElfContext> {
     let envp: Vec<_> = env::vars_os()
         .map(|(key, value)| {
             let mut variable = key;
@@ -52,7 +56,7 @@ pub fn load(prefix: &Path, path: &Path) -> io::Result<ElfContext> {
             variable
         })
         .collect();
-    load_with_args(prefix, path, &argv, &envp)
+    load_with_args(prefix, path, argv, &envp)
 }
 
 pub fn load_with_args(

@@ -12,27 +12,45 @@ mod svcpatch;
 mod syscall;
 
 use crate::auxtypes::GlobalState;
-use std::{io, os::unix::net::UnixStream, path::Path};
+use std::{ffi::OsString, io, path::Path};
 
 pub fn main(state: &mut GlobalState) -> io::Result<()> {
-    let path = state.socket_path()?;
-    let connection = UnixStream::connect(path).map_err(|error| {
-        io::Error::new(
-            error.kind(),
-            format!("Cannot connect to socket {}: {error}", path.display()),
-        )
-    })?;
-
-    if state.stdargs.iter().skip(1).any(|arg| arg == "--init") {
-        return init(state, &connection);
+    // TODO: Reconnect user mode to the kernel when guest execution requires IPC.
+    let arguments = &state.stdargs[1..];
+    let argv: Vec<OsString> = match arguments.first().map(String::as_str) {
+        None => return Ok(()),
+        Some("--init") => std::iter::once(OsString::from("/sbin/init"))
+            .chain(arguments[1..].iter().map(OsString::from))
+            .collect(),
+        Some("--user" | "--") => {
+            if arguments.len() == 1 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "User mode requires an executable path, for example --user /bin/busybox echo hello",
+                ));
+            }
+            arguments[1..].iter().map(OsString::from).collect()
+        }
+        Some(option) if option.starts_with('-') => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("Unrecognised l2m option: {option}"),
+            ));
+        }
+        Some(_) => arguments.iter().map(OsString::from).collect(),
+    };
+    let path = Path::new(&argv[0]);
+    if !path.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Executable path must be absolute within the configured rootfs",
+        ));
     }
-
-    // TODO: Send requests using this connection and crate::ipc.
-    Ok(())
-}
-
-fn init(state: &mut GlobalState, _connection: &UnixStream) -> io::Result<()> {
-    let context = elfldr::load(&state.prefix, Path::new("/sbin/init"))?;
+    let context = if argv.len() == 1 {
+        elfldr::load(&state.prefix, path)?
+    } else {
+        elfldr::load_with_argv(&state.prefix, path, &argv)?
+    };
     exceptions::install(&context)?;
     state.elf_context = Some(context);
     unsafe { handoff::enter(state.elf_context.as_ref().unwrap()) }
