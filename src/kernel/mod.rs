@@ -1,8 +1,10 @@
 use crate::auxtypes::GlobalState;
 use std::{
-    fs, io,
+    env, fs, io,
     os::unix::{fs::MetadataExt, net::UnixListener},
     path::{Path, PathBuf},
+    process::Command,
+    thread,
 };
 
 pub fn main(state: &GlobalState) -> io::Result<()> {
@@ -14,6 +16,10 @@ pub fn main(state: &GlobalState) -> io::Result<()> {
         )
     })?;
     let _socket_path = OwnedSocketPath::new(path)?;
+    let mut init = Command::new(env::current_exe()?).arg("--init").spawn()?;
+    thread::spawn(move || {
+        let _ = init.wait();
+    });
 
     for connection in listener.incoming() {
         let _connection = match connection {
