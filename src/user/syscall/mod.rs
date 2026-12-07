@@ -1,4 +1,5 @@
 mod brk;
+mod getgid;
 mod getuid;
 mod mmap;
 mod mprotect;
@@ -32,6 +33,7 @@ pub(super) fn dispatch(
     match number {
         96 => Ok(set_tid_address::handle(state, arguments[0])),
         174 => Ok(getuid::handle()),
+        176 => Ok(getgid::handle()),
         214 => Ok(brk::handle(state, arguments[0])),
         222 => mmap::handle(state, arguments),
         226 => mprotect::handle(state, arguments),
