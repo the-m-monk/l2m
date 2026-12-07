@@ -1,15 +1,28 @@
-use crate::auxtypes::GlobalState;
-use std::{io, os::unix::net::UnixStream};
+mod elfldr;
+mod svcpatch;
 
-pub fn main(state: &GlobalState) -> io::Result<()> {
+use crate::auxtypes::GlobalState;
+use std::{io, os::unix::net::UnixStream, path::Path};
+
+pub fn main(state: &mut GlobalState) -> io::Result<()> {
     let path = state.socket_path()?;
-    let _connection = UnixStream::connect(path).map_err(|error| {
+    let connection = UnixStream::connect(path).map_err(|error| {
         io::Error::new(
             error.kind(),
             format!("Cannot connect to socket {}: {error}", path.display()),
         )
     })?;
 
+    if state.stdargs.iter().skip(1).any(|arg| arg == "--init") {
+        return init(state, &connection);
+    }
+
     // TODO: Send requests using this connection and crate::ipc.
+    Ok(())
+}
+
+fn init(state: &mut GlobalState, _connection: &UnixStream) -> io::Result<()> {
+    state.elf_context = Some(elfldr::load(&state.prefix, Path::new("/sbin/init"))?);
+    // TODO: Request init startup through crate::ipc.
     Ok(())
 }

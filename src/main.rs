@@ -38,10 +38,11 @@ fn main() -> io::Result<()> {
             )
         })?;
 
-    let state = GlobalState {
+    let mut state = GlobalState {
         stdargs: env::args().collect(),
         config,
         prefix,
+        elf_context: None,
     };
 
     let kernel = state.stdargs.iter().skip(1).any(|arg| arg == "--kernel");
@@ -49,6 +50,6 @@ fn main() -> io::Result<()> {
     if kernel {
         kernel::main(&state)
     } else {
-        user::main(&state)
+        user::main(&mut state)
     }
 }

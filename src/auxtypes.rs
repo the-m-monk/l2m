@@ -7,6 +7,12 @@ pub struct GlobalState {
     pub stdargs: Vec<String>,
     pub config: toml::Table,
     pub prefix: PathBuf,
+    pub elf_context: Option<ElfContext>,
+}
+
+pub struct ElfContext {
+    pub path: PathBuf,
+    pub elf: Vec<u8>,
 }
 
 impl GlobalState {

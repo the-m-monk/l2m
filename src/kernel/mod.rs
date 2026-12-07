@@ -13,7 +13,7 @@ pub fn main(state: &GlobalState) -> io::Result<()> {
             format!("Cannot own socket {}: {error}", path.display()),
         )
     })?;
-    let _socket_path = OwnedSocketPath::new(path)?; // Keep so that drop triggers on exit
+    let _socket_path = OwnedSocketPath::new(path)?;
 
     for connection in listener.incoming() {
         let _connection = match connection {
