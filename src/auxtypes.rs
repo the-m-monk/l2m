@@ -1,8 +1,12 @@
-use std::{io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 pub struct GlobalState {
     pub stdargs: Vec<String>,
     pub config: toml::Table,
+    pub prefix: PathBuf,
 }
 
 impl GlobalState {

@@ -18,16 +18,30 @@ fn main() -> io::Result<()> {
         ));
     }
 
+    let config = fs::read_to_string(&config_path)?
+        .parse::<toml::Table>()
+        .map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("Invalid TOML in {}: {error}", config_path.display()),
+            )
+        })?;
+    let prefix = config
+        .get("prefix")
+        .and_then(toml::Value::as_str)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Config option 'prefix' must be a string containing an absolute path",
+            )
+        })?;
+
     let state = GlobalState {
         stdargs: env::args().collect(),
-        config: fs::read_to_string(&config_path)?
-            .parse::<toml::Table>()
-            .map_err(|error| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("Invalid TOML in {}: {error}", config_path.display()),
-                )
-            })?,
+        config,
+        prefix,
     };
 
     let kernel = state.stdargs.iter().skip(1).any(|arg| arg == "--kernel");
