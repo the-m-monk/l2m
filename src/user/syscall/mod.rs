@@ -8,6 +8,7 @@ mod rt_sigprocmask;
 mod set_tid_address;
 mod setgid;
 mod setuid;
+mod write;
 
 use std::sync::atomic::AtomicU64;
 
@@ -37,6 +38,7 @@ pub(super) fn dispatch(
     arguments: [u64; 6],
 ) -> Result<u64, &'static str> {
     match number {
+        64 => write::handle(state, arguments),
         96 => Ok(set_tid_address::handle(state, arguments[0])),
         135 => Ok(rt_sigprocmask::handle(state, arguments)),
         144 => setgid::handle(arguments[0]),
