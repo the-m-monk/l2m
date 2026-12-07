@@ -3,6 +3,7 @@ mod getgid;
 mod getuid;
 mod mmap;
 mod mprotect;
+mod rt_sigprocmask;
 mod set_tid_address;
 
 use std::sync::atomic::AtomicU64;
@@ -10,6 +11,7 @@ use std::sync::atomic::AtomicU64;
 pub(super) struct State {
     tid: u32,
     clear_child_tid: AtomicU64,
+    signal_mask: AtomicU64,
     heap: brk::Heap,
     page_size: usize,
 }
@@ -19,6 +21,7 @@ impl State {
         Self {
             tid,
             clear_child_tid: AtomicU64::new(0),
+            signal_mask: AtomicU64::new(0),
             heap: brk::Heap::new(program_break, page_size),
             page_size,
         }
@@ -32,6 +35,7 @@ pub(super) fn dispatch(
 ) -> Result<u64, &'static str> {
     match number {
         96 => Ok(set_tid_address::handle(state, arguments[0])),
+        135 => Ok(rt_sigprocmask::handle(state, arguments)),
         174 => Ok(getuid::handle()),
         176 => Ok(getgid::handle()),
         214 => Ok(brk::handle(state, arguments[0])),
