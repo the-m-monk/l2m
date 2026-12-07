@@ -1,5 +1,6 @@
 mod brk;
 mod mmap;
+mod mprotect;
 mod set_tid_address;
 
 use std::sync::atomic::AtomicU64;
@@ -31,6 +32,7 @@ pub(super) fn dispatch(
         96 => Ok(set_tid_address::handle(state, arguments[0])),
         214 => Ok(brk::handle(state, arguments[0])),
         222 => mmap::handle(state, arguments),
+        226 => mprotect::handle(state, arguments),
         _ => Err("Unimplemented Linux syscall"),
     }
 }

@@ -4,6 +4,8 @@ pub(crate) mod elfldr;
 mod exceptions;
 mod handoff;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod memory;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod rtld;
 mod svcpatch;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]

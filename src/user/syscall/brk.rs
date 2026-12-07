@@ -1,4 +1,4 @@
-use super::State;
+use super::{super::memory, State};
 use nix::libc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -64,7 +64,8 @@ pub(super) fn handle(state: &State, address: u64) -> u64 {
     if new_end > old_end {
         let mut base = old_end as u64;
         let size = (new_end - old_end) as u64;
-        let result = unsafe { mach_vm_allocate(mach_task_self_, &mut base, size, 0) };
+        let result =
+            unsafe { mach_vm_allocate(mach_task_self_, &mut base, size, memory::TAG_FLAGS) };
         if result != 0 {
             return current as u64;
         }

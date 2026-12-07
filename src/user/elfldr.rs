@@ -1,3 +1,5 @@
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+use super::memory::TAG_FLAGS as ANONYMOUS_FD;
 use super::svcpatch;
 use crate::auxtypes::{Arm64Registers, ElfContext, InitialStack, LoadedElf, LoadedSegment};
 use nix::libc;
@@ -16,6 +18,8 @@ use std::{
 };
 
 const STACK_SIZE: usize = 8 * 1024 * 1024;
+#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+const ANONYMOUS_FD: i32 = -1;
 const AT_NULL: usize = 0;
 const AT_PHDR: usize = 3;
 const AT_PHENT: usize = 4;
@@ -534,7 +538,7 @@ impl Mapping {
                 size,
                 libc::PROT_READ | libc::PROT_WRITE,
                 libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_FIXED,
-                -1,
+                ANONYMOUS_FD,
                 0,
             )
         };
