@@ -79,7 +79,6 @@ pub fn patch(path: &Path) -> io::Result<PatchedElf> {
             original_instruction: svc.encoding,
             patched_instruction: BRK,
         });
-        println!("{line}");
     }
     Ok(PatchedElf { elf, breakpoints })
 }
