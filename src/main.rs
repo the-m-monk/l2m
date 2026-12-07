@@ -1,4 +1,7 @@
 pub mod auxtypes;
+pub mod ipc;
+mod kernel;
+mod user;
 
 use auxtypes::GlobalState;
 use std::{env, fs, io, path::PathBuf};
@@ -30,10 +33,8 @@ fn main() -> io::Result<()> {
     let kernel = state.stdargs.iter().skip(1).any(|arg| arg == "--kernel");
 
     if kernel {
-        // TODO: Run in kernel mode.
+        kernel::main(&state)
     } else {
-        // TODO: Run in default mode.
+        user::main(&state)
     }
-
-    Ok(())
 }
