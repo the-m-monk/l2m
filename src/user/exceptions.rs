@@ -15,10 +15,20 @@ mod macos {
     use nix::libc;
     use std::{fmt, fmt::Write, io, sync::OnceLock};
 
+    const MESSAGE_SIZE: usize = 4096;
+
     struct HandlerState {
         addresses: Box<[usize]>,
+        images: Box<[Image]>,
         stack: usize,
         stack_size: usize,
+    }
+
+    struct Image {
+        path: Box<str>,
+        load_bias: usize,
+        start: usize,
+        end: usize,
     }
 
     impl Drop for HandlerState {
@@ -44,6 +54,15 @@ mod macos {
             .collect::<io::Result<Vec<_>>>()?;
         addresses.sort_unstable();
         addresses.dedup();
+        let images = std::iter::once(&context.executable)
+            .chain(context.interpreter.iter())
+            .map(|image| Image {
+                path: image.path.to_string_lossy().into_owned().into_boxed_str(),
+                load_bias: image.load_bias,
+                start: image.mapping.address(),
+                end: image.mapping.address() + image.mapping.size(),
+            })
+            .collect();
         let stack_size = 64 * 1024;
         let stack = unsafe {
             libc::mmap(
@@ -61,6 +80,7 @@ mod macos {
         STATE
             .set(HandlerState {
                 addresses: addresses.into_boxed_slice(),
+                images,
                 stack: stack as usize,
                 stack_size,
             })
@@ -105,13 +125,13 @@ mod macos {
         info: *mut libc::siginfo_t,
         context: *mut libc::c_void,
     ) {
-        let pc = unsafe {
+        let state = unsafe {
             context
                 .cast::<libc::ucontext_t>()
                 .as_ref()
                 .and_then(|context| context.uc_mcontext.as_ref())
-                .map_or(0, |context| context.__ss.__pc as usize)
         };
+        let pc = state.map_or(0, |state| state.__ss.__pc as usize);
         let code = unsafe { info.as_ref().map_or(0, |info| info.si_code) };
         let is_svc_breakpoint = signal == libc::SIGTRAP
             && STATE
@@ -129,25 +149,79 @@ mod macos {
             _ => "UNKNOWN",
         };
         let mut message = Message {
-            bytes: [0; 256],
+            bytes: [0; MESSAGE_SIZE],
             length: 0,
         };
         let _ = writeln!(
             message,
             "l2m exception: signal={name} code={code} pc={pc:#x} is_svc_breakpoint={is_svc_breakpoint}"
         );
-        unsafe {
-            libc::write(
-                libc::STDERR_FILENO,
-                message.bytes.as_ptr().cast(),
-                message.length,
+        if let Some(image) = STATE.get().and_then(|state| {
+            state
+                .images
+                .iter()
+                .find(|image| pc >= image.start && pc < image.end)
+        }) && let Some(elf_pc) = pc.checked_sub(image.load_bias)
+        {
+            let _ = writeln!(
+                message,
+                "image={} elf_pc={elf_pc:#x} load_bias={:#x}",
+                image.path, image.load_bias
             );
+        }
+        if let Some(state) = state {
+            let registers = &state.__ss;
+            if is_svc_breakpoint {
+                let number = registers.__x[8] as u32;
+                let _ = writeln!(
+                    message,
+                    "linux_syscall={number} ({number:#x}) args=[{:#x}, {:#x}, {:#x}, {:#x}, {:#x}, {:#x}]",
+                    registers.__x[0],
+                    registers.__x[1],
+                    registers.__x[2],
+                    registers.__x[3],
+                    registers.__x[4],
+                    registers.__x[5]
+                );
+            }
+            for (index, value) in registers.__x.iter().enumerate() {
+                let _ = write!(message, "x{index:02}={value:#018x}");
+                if index % 3 == 2 || index == registers.__x.len() - 1 {
+                    let _ = writeln!(message);
+                } else {
+                    let _ = write!(message, " ");
+                }
+            }
+            let _ = writeln!(
+                message,
+                "x29(fp)={:#018x} x30(lr)={:#018x}\nsp={:#018x} pc={:#018x} cpsr={:#010x}",
+                registers.__fp, registers.__lr, registers.__sp, registers.__pc, registers.__cpsr
+            );
+            let _ = writeln!(
+                message,
+                "esr={:#010x} far={:#018x} exception={}",
+                state.__es.__esr, state.__es.__far, state.__es.__exception
+            );
+        }
+        unsafe {
+            let mut written = 0;
+            while written < message.length {
+                let result = libc::write(
+                    libc::STDERR_FILENO,
+                    message.bytes.as_ptr().add(written).cast(),
+                    message.length - written,
+                );
+                if result <= 0 {
+                    break;
+                }
+                written += result as usize;
+            }
             libc::_exit(128 + signal);
         }
     }
 
     struct Message {
-        bytes: [u8; 256],
+        bytes: [u8; MESSAGE_SIZE],
         length: usize,
     }
 
