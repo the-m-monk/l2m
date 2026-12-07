@@ -80,6 +80,26 @@ pub fn patch(path: &Path) -> io::Result<PatchedElf> {
             patched_instruction: BRK,
         });
     }
+    for index in 0..text_range.len() / 4 {
+        let start = text_range.start + index * 4;
+        let original_instruction: [u8; 4] = elf[start..start + 4].try_into().unwrap();
+        let word = u32::from_le_bytes(original_instruction);
+        if !matches!(word & !31, 0xd53b_d040 | 0xd51b_d040) {
+            continue;
+        }
+        let address = text_address
+            .checked_add((index * 4) as u64)
+            .filter(|address| address % 4 == 0)
+            .ok_or_else(|| invalid("Invalid TPIDR_EL0 instruction address"))?;
+        elf[start..start + 4].copy_from_slice(&BRK);
+        breakpoints.push(Breakpoint {
+            address,
+            runtime_address: None,
+            file_offset: start,
+            original_instruction,
+            patched_instruction: BRK,
+        });
+    }
     Ok(PatchedElf { elf, breakpoints })
 }
 

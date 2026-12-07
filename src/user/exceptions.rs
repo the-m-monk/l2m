@@ -21,17 +21,28 @@ pub fn install(_context: &crate::auxtypes::ElfContext) -> std::io::Result<()> {
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod macos {
     use super::super::{
-        breakpoints::{Image, Registry},
-        rtld,
+        breakpoints::{Image, Instruction, Registry},
+        rtld, syscall,
     };
     use crate::auxtypes::ElfContext;
     use nix::libc;
-    use std::{fmt, fmt::Write, io, sync::OnceLock};
+    use std::{
+        fmt,
+        fmt::Write,
+        io,
+        sync::{
+            OnceLock,
+            atomic::{AtomicU64, Ordering},
+        },
+    };
 
     const MESSAGE_SIZE: usize = 4096;
 
     struct HandlerState {
         registry: Registry,
+        syscall: syscall::State,
+        thread_pointer: AtomicU64,
+        owner: usize,
         stack: usize,
         stack_size: usize,
     }
@@ -73,6 +84,9 @@ mod macos {
         STATE
             .set(HandlerState {
                 registry,
+                syscall: syscall::State::new(1),
+                thread_pointer: AtomicU64::new(context.registers.tpidr_el0),
+                owner: unsafe { libc::pthread_self() } as usize,
                 stack: stack as usize,
                 stack_size,
             })
@@ -120,19 +134,57 @@ mod macos {
         if unsafe { rtld::discover(signal, info, context) } {
             return;
         }
-        let state = unsafe {
+        let mut state = unsafe {
             context
                 .cast::<libc::ucontext_t>()
-                .as_ref()
-                .and_then(|context| context.uc_mcontext.as_ref())
+                .as_mut()
+                .and_then(|context| context.uc_mcontext.as_mut())
         };
-        let pc = state.map_or(0, |state| state.__ss.__pc as usize);
+        let pc = state.as_ref().map_or(0, |state| state.__ss.__pc as usize);
         let code = unsafe { info.as_ref().map_or(0, |info| info.si_code) };
         let registered = STATE.get().map(|state| state.registry.read());
-        let is_svc_breakpoint = signal == libc::SIGTRAP
-            && registered
-                .as_ref()
-                .is_some_and(|state| state.addresses.binary_search(&pc).is_ok());
+        let instruction = if signal == libc::SIGTRAP {
+            registered.as_ref().and_then(|state| state.instruction(pc))
+        } else {
+            None
+        };
+        let is_svc_breakpoint = matches!(instruction, Some(Instruction::Svc));
+        if let (Some(handler), Some(state), Some(instruction)) =
+            (STATE.get(), state.as_deref_mut(), instruction)
+            && unsafe { libc::pthread_self() } as usize == handler.owner
+            && state.__es.__esr >> 26 == 0x3c
+            && state.__es.__esr & 0xffff == 0
+            && let Some(next) = state.__ss.__pc.checked_add(4)
+        {
+            let registers = &mut state.__ss;
+            let handled = match instruction {
+                Instruction::Svc => syscall::dispatch(
+                    &handler.syscall,
+                    registers.__x[8] as u32,
+                    registers.__x[..6].try_into().unwrap(),
+                )
+                .map(|result| registers.__x[0] = result)
+                .is_some(),
+                Instruction::ReadThreadPointer(register) => {
+                    write_register(
+                        registers,
+                        register,
+                        handler.thread_pointer.load(Ordering::Relaxed),
+                    );
+                    true
+                }
+                Instruction::WriteThreadPointer(register) => {
+                    handler
+                        .thread_pointer
+                        .store(read_register(registers, register), Ordering::Relaxed);
+                    true
+                }
+            };
+            if handled {
+                registers.__pc = next;
+                return;
+            }
+        }
         let name = match signal {
             libc::SIGTRAP => "SIGTRAP",
             libc::SIGILL => "SIGILL",
@@ -213,6 +265,28 @@ mod macos {
                 written += result as usize;
             }
             libc::_exit(128 + signal);
+        }
+    }
+
+    fn read_register(registers: &libc::__darwin_arm_thread_state64, register: u32) -> u64 {
+        match register {
+            0..=28 => registers.__x[register as usize],
+            29 => registers.__fp,
+            30 => registers.__lr,
+            _ => 0,
+        }
+    }
+
+    fn write_register(
+        registers: &mut libc::__darwin_arm_thread_state64,
+        register: u32,
+        value: u64,
+    ) {
+        match register {
+            0..=28 => registers.__x[register as usize] = value,
+            29 => registers.__fp = value,
+            30 => registers.__lr = value,
+            _ => {}
         }
     }
 

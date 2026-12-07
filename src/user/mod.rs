@@ -6,6 +6,8 @@ mod handoff;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod rtld;
 mod svcpatch;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod syscall;
 
 use crate::auxtypes::GlobalState;
 use std::{io, os::unix::net::UnixStream, path::Path};

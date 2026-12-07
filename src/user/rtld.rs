@@ -28,7 +28,9 @@ pub(super) unsafe fn discover(
     info: *mut libc::siginfo_t,
     context: *mut libc::c_void,
 ) -> bool {
-    if signal != libc::SIGTRAP || unsafe { info.as_ref() }.is_none_or(|info| info.si_code != 1) {
+    if signal != libc::SIGTRAP
+        || unsafe { info.as_ref() }.is_none_or(|info| !matches!(info.si_code, 0 | 1))
+    {
         return false;
     }
     let Some(context) = (unsafe { context.cast::<libc::ucontext_t>().as_mut() }) else {
@@ -256,7 +258,9 @@ unsafe fn patch_mapping(
                     && segment.file_offset.checked_add(offset) == Some(breakpoint.file_offset)
             })
         }) {
-            return Err(invalid("rtld SVC is outside executable file-backed memory"));
+            return Err(invalid(
+                "rtld breakpoint is outside executable file-backed memory",
+            ));
         }
         let page = address & !(page_size - 1);
         let protection = segments
@@ -265,7 +269,7 @@ unsafe fn patch_mapping(
             .find(|segment| page >= (segment.start & !(page_size - 1)) && page < segment.end)
             .map(|segment| segment.protection)
             .filter(|protection| protection & libc::PROT_EXEC != 0)
-            .ok_or_else(|| invalid("rtld SVC page is not executable"))?;
+            .ok_or_else(|| invalid("rtld breakpoint page is not executable"))?;
         pages.insert(page, protection);
         breakpoint.runtime_address = Some(address);
     }
@@ -277,7 +281,9 @@ unsafe fn patch_mapping(
         let address = breakpoint.runtime_address.unwrap();
         let actual = unsafe { std::ptr::read(address as *const [u8; 4]) };
         if actual != breakpoint.original_instruction && actual != breakpoint.patched_instruction {
-            return Err(invalid("Mapped rtld SVC bytes do not match the source ELF"));
+            return Err(invalid(
+                "Mapped rtld instruction bytes do not match the source ELF",
+            ));
         }
     }
     for breakpoint in &patched.breakpoints {

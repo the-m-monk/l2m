@@ -23,7 +23,36 @@ pub(super) struct Snapshot {
     pub images: Vec<Image>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Instruction {
+    Svc,
+    ReadThreadPointer(u32),
+    WriteThreadPointer(u32),
+}
+
+pub(super) fn instruction(bytes: [u8; 4]) -> Option<Instruction> {
+    let word = u32::from_le_bytes(bytes);
+    if word & 0xffe0_001f == 0xd400_0001 {
+        Some(Instruction::Svc)
+    } else {
+        match word & !31 {
+            0xd53b_d040 => Some(Instruction::ReadThreadPointer(word & 31)),
+            0xd51b_d040 => Some(Instruction::WriteThreadPointer(word & 31)),
+            _ => None,
+        }
+    }
+}
+
 impl Snapshot {
+    pub(super) fn instruction(&self, address: usize) -> Option<Instruction> {
+        self.addresses.binary_search(&address).ok()?;
+        self.images
+            .iter()
+            .flat_map(|image| &image.breakpoints)
+            .find(|breakpoint| breakpoint.runtime_address == Some(address))
+            .and_then(|breakpoint| instruction(breakpoint.original_instruction))
+    }
+
     fn new(images: Vec<Image>) -> io::Result<Self> {
         let mut addresses = images
             .iter()
