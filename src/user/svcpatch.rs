@@ -74,6 +74,7 @@ pub fn patch(path: &Path) -> io::Result<PatchedElf> {
         instruction.copy_from_slice(&BRK);
         breakpoints.push(Breakpoint {
             address: svc.address,
+            runtime_address: None,
             file_offset: start,
             original_instruction: svc.encoding,
             patched_instruction: BRK,

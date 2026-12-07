@@ -1,4 +1,4 @@
-mod elfldr;
+pub(crate) mod elfldr;
 mod svcpatch;
 
 use crate::auxtypes::GlobalState;
@@ -23,6 +23,6 @@ pub fn main(state: &mut GlobalState) -> io::Result<()> {
 
 fn init(state: &mut GlobalState, _connection: &UnixStream) -> io::Result<()> {
     state.elf_context = Some(elfldr::load(&state.prefix, Path::new("/sbin/init"))?);
-    // TODO: Request init startup through crate::ipc.
+    // TODO: Hand off the prepared context to guest execution.
     Ok(())
 }
