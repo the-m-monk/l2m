@@ -149,6 +149,7 @@ mod macos {
             None
         };
         let is_svc_breakpoint = matches!(instruction, Some(Instruction::Svc));
+        let mut syscall_error = None;
         if let (Some(handler), Some(state), Some(instruction)) =
             (STATE.get(), state.as_deref_mut(), instruction)
             && unsafe { libc::pthread_self() } as usize == handler.owner
@@ -158,13 +159,20 @@ mod macos {
         {
             let registers = &mut state.__ss;
             let handled = match instruction {
-                Instruction::Svc => syscall::dispatch(
+                Instruction::Svc => match syscall::dispatch(
                     &handler.syscall,
                     registers.__x[8] as u32,
                     registers.__x[..6].try_into().unwrap(),
-                )
-                .map(|result| registers.__x[0] = result)
-                .is_some(),
+                ) {
+                    Ok(result) => {
+                        registers.__x[0] = result;
+                        true
+                    }
+                    Err(error) => {
+                        syscall_error = Some(error);
+                        false
+                    }
+                },
                 Instruction::ReadThreadPointer(register) => {
                     write_register(
                         registers,
@@ -204,6 +212,9 @@ mod macos {
             message,
             "l2m exception: signal={name} code={code} pc={pc:#x} is_svc_breakpoint={is_svc_breakpoint}"
         );
+        if let Some(error) = syscall_error {
+            let _ = writeln!(message, "syscall_error={error}");
+        }
         if let Some(image) = registered.as_ref().and_then(|state| {
             state
                 .images

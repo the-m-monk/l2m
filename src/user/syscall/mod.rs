@@ -1,4 +1,5 @@
 mod brk;
+mod mmap;
 mod set_tid_address;
 
 use std::sync::atomic::AtomicU64;
@@ -7,6 +8,7 @@ pub(super) struct State {
     tid: u32,
     clear_child_tid: AtomicU64,
     heap: brk::Heap,
+    page_size: usize,
 }
 
 impl State {
@@ -15,14 +17,20 @@ impl State {
             tid,
             clear_child_tid: AtomicU64::new(0),
             heap: brk::Heap::new(program_break, page_size),
+            page_size,
         }
     }
 }
 
-pub(super) fn dispatch(state: &State, number: u32, arguments: [u64; 6]) -> Option<u64> {
+pub(super) fn dispatch(
+    state: &State,
+    number: u32,
+    arguments: [u64; 6],
+) -> Result<u64, &'static str> {
     match number {
-        96 => Some(set_tid_address::handle(state, arguments[0])),
-        214 => Some(brk::handle(state, arguments[0])),
-        _ => None,
+        96 => Ok(set_tid_address::handle(state, arguments[0])),
+        214 => Ok(brk::handle(state, arguments[0])),
+        222 => mmap::handle(state, arguments),
+        _ => Err("Unimplemented Linux syscall"),
     }
 }
