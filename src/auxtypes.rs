@@ -61,6 +61,7 @@ pub struct Arm64Registers {
     pub fpsr: u32,
 }
 
+#[derive(Clone)]
 pub struct Breakpoint {
     pub address: u64,
     pub runtime_address: Option<usize>,

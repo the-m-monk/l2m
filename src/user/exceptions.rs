@@ -1,6 +1,15 @@
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub use macos::install;
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(super) fn update_image(
+    image: Option<super::breakpoints::Image>,
+    start: usize,
+    end: usize,
+) -> std::io::Result<()> {
+    macos::update_image(image, start, end)
+}
+
 #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
 pub fn install(_context: &crate::auxtypes::ElfContext) -> std::io::Result<()> {
     Err(std::io::Error::new(
@@ -11,6 +20,10 @@ pub fn install(_context: &crate::auxtypes::ElfContext) -> std::io::Result<()> {
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod macos {
+    use super::super::{
+        breakpoints::{Image, Registry},
+        rtld,
+    };
     use crate::auxtypes::ElfContext;
     use nix::libc;
     use std::{fmt, fmt::Write, io, sync::OnceLock};
@@ -18,17 +31,9 @@ mod macos {
     const MESSAGE_SIZE: usize = 4096;
 
     struct HandlerState {
-        addresses: Box<[usize]>,
-        images: Box<[Image]>,
+        registry: Registry,
         stack: usize,
         stack_size: usize,
-    }
-
-    struct Image {
-        path: Box<str>,
-        load_bias: usize,
-        start: usize,
-        end: usize,
     }
 
     impl Drop for HandlerState {
@@ -40,20 +45,6 @@ mod macos {
     static STATE: OnceLock<HandlerState> = OnceLock::new();
 
     pub fn install(context: &ElfContext) -> io::Result<()> {
-        let mut addresses = std::iter::once(&context.executable)
-            .chain(context.interpreter.iter())
-            .flat_map(|image| &image.breakpoints)
-            .map(|breakpoint| {
-                breakpoint.runtime_address.ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "Cannot register a breakpoint without a runtime address",
-                    )
-                })
-            })
-            .collect::<io::Result<Vec<_>>>()?;
-        addresses.sort_unstable();
-        addresses.dedup();
         let images = std::iter::once(&context.executable)
             .chain(context.interpreter.iter())
             .map(|image| Image {
@@ -61,8 +52,10 @@ mod macos {
                 load_bias: image.load_bias,
                 start: image.mapping.address(),
                 end: image.mapping.address() + image.mapping.size(),
+                breakpoints: image.breakpoints.clone().into_boxed_slice(),
             })
             .collect();
+        let registry = Registry::new(images)?;
         let stack_size = 64 * 1024;
         let stack = unsafe {
             libc::mmap(
@@ -79,8 +72,7 @@ mod macos {
         }
         STATE
             .set(HandlerState {
-                addresses: addresses.into_boxed_slice(),
-                images,
+                registry,
                 stack: stack as usize,
                 stack_size,
             })
@@ -125,6 +117,9 @@ mod macos {
         info: *mut libc::siginfo_t,
         context: *mut libc::c_void,
     ) {
+        if unsafe { rtld::discover(signal, info, context) } {
+            return;
+        }
         let state = unsafe {
             context
                 .cast::<libc::ucontext_t>()
@@ -133,9 +128,10 @@ mod macos {
         };
         let pc = state.map_or(0, |state| state.__ss.__pc as usize);
         let code = unsafe { info.as_ref().map_or(0, |info| info.si_code) };
+        let registered = STATE.get().map(|state| state.registry.read());
         let is_svc_breakpoint = signal == libc::SIGTRAP
-            && STATE
-                .get()
+            && registered
+                .as_ref()
                 .is_some_and(|state| state.addresses.binary_search(&pc).is_ok());
         let name = match signal {
             libc::SIGTRAP => "SIGTRAP",
@@ -156,7 +152,7 @@ mod macos {
             message,
             "l2m exception: signal={name} code={code} pc={pc:#x} is_svc_breakpoint={is_svc_breakpoint}"
         );
-        if let Some(image) = STATE.get().and_then(|state| {
+        if let Some(image) = registered.as_ref().and_then(|state| {
             state
                 .images
                 .iter()
@@ -218,6 +214,14 @@ mod macos {
             }
             libc::_exit(128 + signal);
         }
+    }
+
+    pub(super) fn update_image(image: Option<Image>, start: usize, end: usize) -> io::Result<()> {
+        STATE
+            .get()
+            .ok_or_else(|| io::Error::other("Exception handlers are not installed"))?
+            .registry
+            .replace_image(image, start, end)
     }
 
     struct Message {
