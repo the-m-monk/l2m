@@ -1,4 +1,5 @@
 pub(crate) mod elfldr;
+mod exceptions;
 mod svcpatch;
 
 use crate::auxtypes::GlobalState;
@@ -22,7 +23,9 @@ pub fn main(state: &mut GlobalState) -> io::Result<()> {
 }
 
 fn init(state: &mut GlobalState, _connection: &UnixStream) -> io::Result<()> {
-    state.elf_context = Some(elfldr::load(&state.prefix, Path::new("/sbin/init"))?);
+    let context = elfldr::load(&state.prefix, Path::new("/sbin/init"))?;
+    exceptions::install(&context)?;
+    state.elf_context = Some(context);
     // TODO: Hand off the prepared context to guest execution.
     Ok(())
 }
