@@ -1,5 +1,6 @@
 pub(crate) mod elfldr;
 mod exceptions;
+mod handoff;
 mod svcpatch;
 
 use crate::auxtypes::GlobalState;
@@ -26,6 +27,5 @@ fn init(state: &mut GlobalState, _connection: &UnixStream) -> io::Result<()> {
     let context = elfldr::load(&state.prefix, Path::new("/sbin/init"))?;
     exceptions::install(&context)?;
     state.elf_context = Some(context);
-    // TODO: Hand off the prepared context to guest execution.
-    Ok(())
+    unsafe { handoff::enter(state.elf_context.as_ref().unwrap()) }
 }

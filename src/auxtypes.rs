@@ -49,6 +49,7 @@ pub struct InitialStack {
     pub auxv: Vec<(usize, usize)>,
 }
 
+#[repr(C)]
 pub struct Arm64Registers {
     pub x: [u64; 31],
     pub sp: u64,
