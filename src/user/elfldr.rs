@@ -267,7 +267,7 @@ fn load_image(path: PathBuf, page_size: usize) -> io::Result<(LoadedElf, ElfSpec
             .address()
             .checked_add(adjustment)
             .ok_or_else(|| invalid("ELF mapping address overflows"))?;
-        (mapping, base)
+        (mapping.trim(base, span)?, base)
     };
     let load_bias = base
         .checked_sub(minimum)
@@ -493,6 +493,26 @@ impl Mapping {
 
     pub fn size(&self) -> usize {
         self.size
+    }
+
+    fn trim(mut self, address: usize, size: usize) -> io::Result<Self> {
+        self.check(address, size)?;
+        let leading = address - self.address();
+        if leading != 0 {
+            if unsafe { libc::munmap(self.address.as_ptr(), leading) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            self.address = NonNull::new(address as *mut libc::c_void).unwrap();
+            self.size -= leading;
+        }
+        let trailing = self.size - size;
+        if trailing != 0 {
+            if unsafe { libc::munmap((address + size) as *mut libc::c_void, trailing) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            self.size = size;
+        }
+        Ok(self)
     }
 
     fn check(&self, address: usize, size: usize) -> io::Result<()> {

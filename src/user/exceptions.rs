@@ -84,7 +84,7 @@ mod macos {
         STATE
             .set(HandlerState {
                 registry,
-                syscall: syscall::State::new(1),
+                syscall: syscall::State::new(1, context.initial_brk, context.page_size),
                 thread_pointer: AtomicU64::new(context.registers.tpidr_el0),
                 owner: unsafe { libc::pthread_self() } as usize,
                 stack: stack as usize,
