@@ -5,6 +5,7 @@ mod getgid;
 mod getpid;
 mod getppid;
 mod getuid;
+mod ioctl;
 mod mmap;
 mod mprotect;
 mod newfstatat;
@@ -64,6 +65,7 @@ pub(super) fn dispatch(
 ) -> Result<u64, &'static str> {
     match number {
         17 => getcwd::handle(state, arguments),
+        29 => ioctl::handle(arguments),
         64 => write::handle(state, arguments),
         79 => newfstatat::handle(state, arguments),
         94 => exit_group::handle(arguments[0]),
