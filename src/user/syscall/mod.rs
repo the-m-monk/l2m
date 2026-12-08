@@ -15,6 +15,7 @@ mod mprotect;
 mod newfstatat;
 mod openat;
 mod ppoll;
+mod read;
 mod rt_sigaction;
 mod rt_sigprocmask;
 mod set_tid_address;
@@ -92,6 +93,7 @@ pub(super) fn dispatch(
         25 => fcntl::handle(arguments),
         29 => ioctl::handle(arguments),
         56 => openat::handle(state, arguments),
+        63 => read::handle(state, arguments),
         64 => write::handle(state, arguments),
         66 => writev::handle(state, arguments),
         73 => ppoll::handle(state, arguments),

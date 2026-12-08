@@ -124,6 +124,16 @@ impl Drop for Critical {
     }
 }
 
+pub(super) fn with_native_mask<T>(mask: u64, call: impl FnOnce() -> T) -> Result<T, &'static str> {
+    let critical = Critical::enter()?;
+    let mut native = critical.old;
+    update_native_mask(mask, &mut native);
+    if unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &native, std::ptr::null_mut()) } != 0 {
+        return Err("Cannot apply the guest signal mask during native I/O");
+    }
+    Ok(call())
+}
+
 pub(super) const EXCEPTION_SIGNALS: [libc::c_int; 8] = [
     libc::SIGTRAP,
     libc::SIGILL,

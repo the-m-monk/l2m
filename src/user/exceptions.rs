@@ -290,6 +290,7 @@ mod macos {
     }
 
     pub(super) fn deliver_signal(signal: libc::c_int) {
+        let errno = unsafe { *libc::__error() };
         let result = STATE
             .get()
             .ok_or("Guest signal delivery before exception setup")
@@ -314,6 +315,7 @@ mod macos {
                 libc::_exit(128 + signal);
             }
         }
+        unsafe { *libc::__error() = errno };
     }
 
     fn read_register(registers: &libc::__darwin_arm_thread_state64, register: u32) -> u64 {
