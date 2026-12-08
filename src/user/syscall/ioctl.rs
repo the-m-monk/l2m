@@ -1,6 +1,9 @@
+mod termios;
+
 use super::super::memory;
 use nix::libc;
 
+const TCGETS: u32 = 0x5401;
 const TIOCGPGRP: u32 = 0x540f;
 const TIOCSPGRP: u32 = 0x5410;
 const TIOCGWINSZ: u32 = 0x5413;
@@ -9,6 +12,7 @@ pub(super) fn handle(arguments: [u64; 6]) -> Result<u64, &'static str> {
     let [fd, request, buffer, ..] = arguments;
     let fd = fd as libc::c_int;
     match request as u32 {
+        TCGETS => termios::get(fd, buffer),
         TIOCGPGRP => {
             if unsafe { libc::isatty(fd) } == 0 {
                 return native_error();
