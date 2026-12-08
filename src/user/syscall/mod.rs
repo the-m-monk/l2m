@@ -1,5 +1,6 @@
 mod brk;
 mod exit_group;
+mod getcwd;
 mod getgid;
 mod getpid;
 mod getppid;
@@ -42,6 +43,8 @@ impl State {
         page_size: usize,
         prefix: &std::path::Path,
     ) -> std::io::Result<Self> {
+        let root = newfstatat::Root::new(prefix)?;
+        root.set_working_directory()?;
         Ok(Self {
             tid,
             clear_child_tid: AtomicU64::new(0),
@@ -49,7 +52,7 @@ impl State {
             signal_actions: [const { rt_sigaction::Slot::new() }; 64],
             heap: brk::Heap::new(program_break, page_size),
             page_size,
-            root: newfstatat::Root::new(prefix)?,
+            root,
         })
     }
 }
@@ -60,6 +63,7 @@ pub(super) fn dispatch(
     arguments: [u64; 6],
 ) -> Result<u64, &'static str> {
     match number {
+        17 => getcwd::handle(state, arguments),
         64 => write::handle(state, arguments),
         79 => newfstatat::handle(state, arguments),
         94 => exit_group::handle(arguments[0]),

@@ -25,6 +25,27 @@ pub(super) struct Root {
 }
 
 impl Root {
+    pub(super) fn set_working_directory(&self) -> io::Result<()> {
+        if unsafe { libc::fchdir(self.fd.as_raw_fd()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    pub(super) fn guest_path<'a>(&self, native: &'a [u8]) -> Result<&'a [u8], &'static str> {
+        let prefix = &self.path[..self.path_length];
+        if native == prefix {
+            return Ok(b"/");
+        }
+        if prefix == b"/" && native.starts_with(b"/") {
+            return Ok(native);
+        }
+        native
+            .strip_prefix(prefix)
+            .filter(|path| path.starts_with(b"/"))
+            .ok_or("getcwd: native working directory is outside the rootfs")
+    }
+
     pub(super) fn new(prefix: &Path) -> io::Result<Self> {
         let path = CString::new(prefix.as_os_str().as_bytes())?;
         let fd = unsafe { libc::open(path.as_ptr(), libc::O_SEARCH | libc::O_CLOEXEC) };
@@ -52,12 +73,11 @@ impl Root {
     }
 
     fn directory(&self, fd: i32) -> Result<OwnedFd, Error> {
-        let fd = if fd == AT_FDCWD {
-            self.fd.as_raw_fd()
+        let copy = if fd == AT_FDCWD {
+            unsafe { libc::open(c".".as_ptr(), libc::O_SEARCH | libc::O_CLOEXEC) }
         } else {
-            fd
+            unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) }
         };
-        let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
         if copy < 0 {
             return Err(Error::last());
         }
@@ -90,16 +110,20 @@ impl Root {
     ) -> Result<libc::stat, Error> {
         if length == 0 {
             return if flags & AT_EMPTY_PATH != 0 {
-                fstat(if fd == AT_FDCWD {
-                    self.fd.as_raw_fd()
+                if fd == AT_FDCWD {
+                    fstat(self.directory(AT_FDCWD)?.as_raw_fd())
                 } else {
-                    fd
-                })
+                    fstat(fd)
+                }
             } else {
                 Err(Error::Linux(2))
             };
         }
-        let mut directory = self.directory(if path[0] == b'/' { AT_FDCWD } else { fd })?;
+        let mut directory = self.directory(if path[0] == b'/' {
+            self.fd.as_raw_fd()
+        } else {
+            fd
+        })?;
         let mut symlinks = 0;
         loop {
             let leading = path[..length]
@@ -169,7 +193,7 @@ impl Root {
                     path[..size].copy_from_slice(&target[..size]);
                     length = total;
                     if path[0] == b'/' {
-                        directory = self.directory(AT_FDCWD)?;
+                        directory = self.directory(self.fd.as_raw_fd())?;
                     }
                     continue;
                 }
