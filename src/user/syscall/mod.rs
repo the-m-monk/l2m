@@ -3,6 +3,7 @@ mod exit_group;
 mod fcntl;
 mod fs;
 mod getcwd;
+mod geteuid;
 mod getgid;
 mod getpgid;
 mod getpid;
@@ -87,6 +88,7 @@ pub(super) fn dispatch(
         172 => Ok(getpid::handle()),
         173 => Ok(getppid::handle()),
         174 => Ok(getuid::handle()),
+        175 => Ok(geteuid::handle()),
         176 => Ok(getgid::handle()),
         214 => Ok(brk::handle(state, arguments[0])),
         222 => mmap::handle(state, arguments),
