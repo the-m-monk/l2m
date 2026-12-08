@@ -2,6 +2,7 @@ mod brk;
 mod exit_group;
 mod getgid;
 mod getpid;
+mod getppid;
 mod getuid;
 mod mmap;
 mod mprotect;
@@ -58,6 +59,7 @@ pub(super) fn dispatch(
         144 => setgid::handle(arguments[0]),
         146 => setuid::handle(arguments[0]),
         172 => Ok(getpid::handle()),
+        173 => Ok(getppid::handle()),
         174 => Ok(getuid::handle()),
         176 => Ok(getgid::handle()),
         214 => Ok(brk::handle(state, arguments[0])),
