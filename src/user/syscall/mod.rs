@@ -17,6 +17,7 @@ mod rt_sigaction;
 mod rt_sigprocmask;
 mod set_tid_address;
 mod setgid;
+mod setpgid;
 mod setuid;
 mod uname;
 mod write;
@@ -80,6 +81,7 @@ pub(super) fn dispatch(
         135 => Ok(rt_sigprocmask::handle(state, arguments)),
         144 => setgid::handle(arguments[0]),
         146 => setuid::handle(arguments[0]),
+        154 => setpgid::handle(arguments[0], arguments[1]),
         155 => getpgid::handle(arguments[0]),
         160 => uname::handle(arguments[0]),
         172 => Ok(getpid::handle()),
