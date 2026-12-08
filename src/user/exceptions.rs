@@ -16,7 +16,10 @@ pub(super) fn update_image(
 }
 
 #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-pub fn install(_context: &crate::auxtypes::ElfContext) -> std::io::Result<()> {
+pub fn install(
+    _context: &crate::auxtypes::ElfContext,
+    _prefix: &std::path::Path,
+) -> std::io::Result<()> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "Guest exception handling requires ARM64 macOS",
@@ -60,7 +63,8 @@ mod macos {
 
     static STATE: OnceLock<HandlerState> = OnceLock::new();
 
-    pub fn install(context: &ElfContext) -> io::Result<()> {
+    pub fn install(context: &ElfContext, prefix: &std::path::Path) -> io::Result<()> {
+        let syscall = syscall::State::new(1, context.initial_brk, context.page_size, prefix)?;
         let images = std::iter::once(&context.executable)
             .chain(context.interpreter.iter())
             .map(|image| Image {
@@ -89,7 +93,7 @@ mod macos {
         STATE
             .set(HandlerState {
                 registry,
-                syscall: syscall::State::new(1, context.initial_brk, context.page_size),
+                syscall,
                 thread_pointer: AtomicU64::new(context.registers.tpidr_el0),
                 owner: unsafe { libc::pthread_self() } as usize,
                 stack: stack as usize,

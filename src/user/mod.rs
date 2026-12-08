@@ -53,7 +53,7 @@ pub fn main(state: &mut GlobalState) -> io::Result<()> {
     } else {
         elfldr::load_with_argv(&state.prefix, path, &argv)?
     };
-    exceptions::install(&context)?;
+    exceptions::install(&context, &state.prefix)?;
     state.elf_context = Some(context);
     unsafe { handoff::enter(state.elf_context.as_ref().unwrap()) }
 }

@@ -6,6 +6,7 @@ mod getppid;
 mod getuid;
 mod mmap;
 mod mprotect;
+mod newfstatat;
 mod rt_sigaction;
 mod rt_sigprocmask;
 mod set_tid_address;
@@ -31,18 +32,25 @@ pub(super) struct State {
     signal_actions: [rt_sigaction::Slot; 64],
     heap: brk::Heap,
     page_size: usize,
+    root: newfstatat::Root,
 }
 
 impl State {
-    pub(super) fn new(tid: u32, program_break: usize, page_size: usize) -> Self {
-        Self {
+    pub(super) fn new(
+        tid: u32,
+        program_break: usize,
+        page_size: usize,
+        prefix: &std::path::Path,
+    ) -> std::io::Result<Self> {
+        Ok(Self {
             tid,
             clear_child_tid: AtomicU64::new(0),
             signal_mask: AtomicU64::new(0),
             signal_actions: [const { rt_sigaction::Slot::new() }; 64],
             heap: brk::Heap::new(program_break, page_size),
             page_size,
-        }
+            root: newfstatat::Root::new(prefix)?,
+        })
     }
 }
 
@@ -53,6 +61,7 @@ pub(super) fn dispatch(
 ) -> Result<u64, &'static str> {
     match number {
         64 => write::handle(state, arguments),
+        79 => newfstatat::handle(state, arguments),
         94 => exit_group::handle(arguments[0]),
         96 => Ok(set_tid_address::handle(state, arguments[0])),
         134 => rt_sigaction::handle(state, arguments),
