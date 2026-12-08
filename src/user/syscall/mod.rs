@@ -1,4 +1,5 @@
 mod brk;
+mod clock_gettime;
 mod close;
 mod exit_group;
 mod fcntl;
@@ -103,6 +104,7 @@ pub(super) fn dispatch(
         79 => newfstatat::handle(state, arguments),
         94 => exit_group::handle(arguments[0]),
         96 => Ok(set_tid_address::handle(state, arguments[0])),
+        113 => clock_gettime::handle(arguments),
         134 => rt_sigaction::handle(state, arguments),
         135 => Ok(rt_sigprocmask::handle(state, arguments)),
         144 => setgid::handle(arguments[0]),
