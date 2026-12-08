@@ -1,5 +1,6 @@
 mod brk;
 mod exit_group;
+mod fcntl;
 mod fs;
 mod getcwd;
 mod getgid;
@@ -67,6 +68,7 @@ pub(super) fn dispatch(
 ) -> Result<u64, &'static str> {
     match number {
         17 => getcwd::handle(state, arguments),
+        25 => fcntl::handle(arguments),
         29 => ioctl::handle(arguments),
         56 => openat::handle(state, arguments),
         64 => write::handle(state, arguments),
