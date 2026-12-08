@@ -17,7 +17,7 @@ pub(super) fn handle(state: &State, arguments: [u64; 6]) -> u64 {
     if size != SIGSET_SIZE as u64 {
         return LINUX_EINVAL;
     }
-    let old = state.signal_mask.load(Ordering::Relaxed);
+    let old = state.signals.mask.load(Ordering::Relaxed);
     if set != 0 {
         let Ok(set) = usize::try_from(set) else {
             return LINUX_EFAULT;
@@ -32,7 +32,7 @@ pub(super) fn handle(state: &State, arguments: [u64; 6]) -> u64 {
             SIG_SETMASK => set,
             _ => return LINUX_EINVAL,
         };
-        state.signal_mask.store(new, Ordering::Relaxed);
+        state.signals.mask.store(new, Ordering::Relaxed);
     }
     if oldset != 0 {
         let Ok(oldset) = usize::try_from(oldset) else {

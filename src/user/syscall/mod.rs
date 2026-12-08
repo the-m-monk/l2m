@@ -14,6 +14,7 @@ mod mmap;
 mod mprotect;
 mod newfstatat;
 mod openat;
+mod ppoll;
 mod rt_sigaction;
 mod rt_sigprocmask;
 mod set_tid_address;
@@ -27,17 +28,32 @@ mod writev;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) fn update_native_signal_mask(state: &State, mask: &mut nix::libc::sigset_t) {
-    super::signals::update_native_mask(state.signal_mask.load(Ordering::Relaxed), mask);
+    super::signals::update_native_mask(state.signals.mask.load(Ordering::Relaxed), mask);
 }
 
 pub(super) fn deliver_signal(state: &State, signal: nix::libc::c_int) -> Result<(), &'static str> {
     rt_sigaction::deliver(state, signal)
 }
 
+pub(super) fn finish(state: &State) -> Result<(), &'static str> {
+    if !state.signals.has_pending() {
+        return Ok(());
+    }
+    let _critical = super::signals::Critical::enter()?;
+    while let Some((signal, mask)) = state.signals.take_pending() {
+        let old = state.signals.mask.swap(mask, Ordering::Relaxed);
+        let result = rt_sigaction::deliver_pending(state, signal);
+        state.signals.mask.store(old, Ordering::Relaxed);
+        result?;
+    }
+    Ok(())
+}
+
 pub(super) struct State {
     tid: u32,
     clear_child_tid: AtomicU64,
-    signal_mask: AtomicU64,
+    signals: super::signals::Thread,
+    wait: super::wait::Thread,
     signal_actions: [rt_sigaction::Slot; 64],
     heap: brk::Heap,
     page_size: usize,
@@ -56,7 +72,8 @@ impl State {
         Ok(Self {
             tid,
             clear_child_tid: AtomicU64::new(0),
-            signal_mask: AtomicU64::new(0),
+            signals: super::signals::Thread::new(),
+            wait: super::wait::Thread::new()?,
             signal_actions: [const { rt_sigaction::Slot::new() }; 64],
             heap: brk::Heap::new(program_break, page_size),
             page_size,
@@ -77,6 +94,7 @@ pub(super) fn dispatch(
         56 => openat::handle(state, arguments),
         64 => write::handle(state, arguments),
         66 => writev::handle(state, arguments),
+        73 => ppoll::handle(state, arguments),
         79 => newfstatat::handle(state, arguments),
         94 => exit_group::handle(arguments[0]),
         96 => Ok(set_tid_address::handle(state, arguments[0])),

@@ -12,6 +12,8 @@ mod signals;
 mod svcpatch;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod syscall;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod wait;
 
 use crate::auxtypes::GlobalState;
 use std::{ffi::OsString, io, path::Path};

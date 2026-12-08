@@ -272,17 +272,21 @@ pub(super) fn deliver(state: &State, native: libc::c_int) -> Result<(), &'static
     {
         return Err("Cannot read the native signal mask during guest delivery");
     }
-    let old = state.signal_mask.load(Ordering::Relaxed);
+    let old = state.signals.mask.load(Ordering::Relaxed);
     let bit = 1 << (signal - 1);
     if old & bit != 0 {
         return Err("Native signal arrived while blocked by the guest mask");
+    }
+    if state.signals.defer(signal) {
+        return Ok(());
     }
     let mut mask = old | action.mask;
     if action.flags & SA_NODEFER == 0 {
         mask |= bit;
     }
     state
-        .signal_mask
+        .signals
+        .mask
         .store(mask & !UNBLOCKABLE, Ordering::Relaxed);
     if action.flags & SA_RESETHAND != 0 {
         slot.handler.store(0, Ordering::Relaxed);
@@ -297,8 +301,29 @@ pub(super) fn deliver(state: &State, native: libc::c_int) -> Result<(), &'static
     if unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &blocked, std::ptr::null_mut()) } != 0 {
         return Err("Cannot restore signal masking after guest delivery");
     }
-    state.signal_mask.store(old, Ordering::Relaxed);
+    state.signals.mask.store(old, Ordering::Relaxed);
     Ok(())
+}
+
+pub(super) fn deliver_pending(state: &State, signal: i32) -> Result<(), &'static str> {
+    let action = state.signal_actions[(signal - 1) as usize].load();
+    let native =
+        signals::native_number(signal).ok_or("Pending guest signal has no native equivalent")?;
+    if action.handler == 1 {
+        return Ok(());
+    }
+    if action.handler == 0 {
+        if unsafe { libc::raise(native) } != 0 {
+            return Err("Cannot raise a pending default guest signal");
+        }
+        let mut mask = 0;
+        unsafe { libc::sigaddset(&mut mask, native) };
+        if unsafe { libc::pthread_sigmask(libc::SIG_UNBLOCK, &mask, std::ptr::null_mut()) } != 0 {
+            return Err("Cannot deliver a pending default guest signal");
+        }
+        return Ok(());
+    }
+    deliver(state, native)
 }
 
 #[unsafe(naked)]

@@ -191,10 +191,16 @@ mod macos {
             if handled {
                 registers.__pc = next;
                 if matches!(instruction, Instruction::Svc) {
-                    let mask = unsafe { &mut (*context.cast::<libc::ucontext_t>()).uc_sigmask };
-                    syscall::update_native_signal_mask(&handler.syscall, mask);
+                    if let Err(error) = syscall::finish(&handler.syscall) {
+                        syscall_error = Some(error);
+                    } else {
+                        let mask = unsafe { &mut (*context.cast::<libc::ucontext_t>()).uc_sigmask };
+                        syscall::update_native_signal_mask(&handler.syscall, mask);
+                        return;
+                    }
+                } else {
+                    return;
                 }
-                return;
             }
         }
         let name = match signal {
