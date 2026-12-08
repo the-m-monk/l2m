@@ -11,6 +11,7 @@ mod rt_sigprocmask;
 mod set_tid_address;
 mod setgid;
 mod setuid;
+mod uname;
 mod write;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -58,6 +59,7 @@ pub(super) fn dispatch(
         135 => Ok(rt_sigprocmask::handle(state, arguments)),
         144 => setgid::handle(arguments[0]),
         146 => setuid::handle(arguments[0]),
+        160 => uname::handle(arguments[0]),
         172 => Ok(getpid::handle()),
         173 => Ok(getppid::handle()),
         174 => Ok(getuid::handle()),
