@@ -2,6 +2,11 @@
 pub use macos::install;
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(super) extern "C" fn deliver_signal(signal: nix::libc::c_int) {
+    macos::deliver_signal(signal)
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub(super) fn update_image(
     image: Option<super::breakpoints::Image>,
     start: usize,
@@ -22,7 +27,7 @@ pub fn install(_context: &crate::auxtypes::ElfContext) -> std::io::Result<()> {
 mod macos {
     use super::super::{
         breakpoints::{Image, Instruction, Registry},
-        rtld, syscall,
+        rtld, signals, syscall,
     };
     use crate::auxtypes::ElfContext;
     use nix::libc;
@@ -109,16 +114,7 @@ mod macos {
         action.sa_sigaction = handle as *const () as libc::sighandler_t;
         action.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
         unsafe { libc::sigfillset(&mut action.sa_mask) };
-        for signal in [
-            libc::SIGTRAP,
-            libc::SIGILL,
-            libc::SIGSEGV,
-            libc::SIGBUS,
-            libc::SIGFPE,
-            libc::SIGABRT,
-            libc::SIGSYS,
-            libc::SIGEMT,
-        ] {
+        for signal in signals::EXCEPTION_SIGNALS {
             if unsafe { libc::sigaction(signal, &action, std::ptr::null_mut()) } != 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -190,6 +186,10 @@ mod macos {
             };
             if handled {
                 registers.__pc = next;
+                if matches!(instruction, Instruction::Svc) {
+                    let mask = unsafe { &mut (*context.cast::<libc::ucontext_t>()).uc_sigmask };
+                    syscall::update_native_signal_mask(&handler.syscall, mask);
+                }
                 return;
             }
         }
@@ -276,6 +276,33 @@ mod macos {
                 written += result as usize;
             }
             libc::_exit(128 + signal);
+        }
+    }
+
+    pub(super) fn deliver_signal(signal: libc::c_int) {
+        let result = STATE
+            .get()
+            .ok_or("Guest signal delivery before exception setup")
+            .and_then(|state| {
+                if unsafe { libc::pthread_self() } as usize != state.owner {
+                    return Err("Guest signal delivery on another native thread is unsupported");
+                }
+                syscall::deliver_signal(&state.syscall, signal)
+            });
+        if let Err(error) = result {
+            let mut message = Message {
+                bytes: [0; MESSAGE_SIZE],
+                length: 0,
+            };
+            let _ = writeln!(message, "l2m signal: native_signal={signal} error={error}");
+            unsafe {
+                libc::write(
+                    libc::STDERR_FILENO,
+                    message.bytes.as_ptr().cast(),
+                    message.length,
+                );
+                libc::_exit(128 + signal);
+            }
         }
     }
 

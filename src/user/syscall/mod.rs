@@ -5,18 +5,28 @@ mod getpid;
 mod getuid;
 mod mmap;
 mod mprotect;
+mod rt_sigaction;
 mod rt_sigprocmask;
 mod set_tid_address;
 mod setgid;
 mod setuid;
 mod write;
 
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+pub(super) fn update_native_signal_mask(state: &State, mask: &mut nix::libc::sigset_t) {
+    super::signals::update_native_mask(state.signal_mask.load(Ordering::Relaxed), mask);
+}
+
+pub(super) fn deliver_signal(state: &State, signal: nix::libc::c_int) -> Result<(), &'static str> {
+    rt_sigaction::deliver(state, signal)
+}
 
 pub(super) struct State {
     tid: u32,
     clear_child_tid: AtomicU64,
     signal_mask: AtomicU64,
+    signal_actions: [rt_sigaction::Slot; 64],
     heap: brk::Heap,
     page_size: usize,
 }
@@ -27,6 +37,7 @@ impl State {
             tid,
             clear_child_tid: AtomicU64::new(0),
             signal_mask: AtomicU64::new(0),
+            signal_actions: [const { rt_sigaction::Slot::new() }; 64],
             heap: brk::Heap::new(program_break, page_size),
             page_size,
         }
@@ -42,6 +53,7 @@ pub(super) fn dispatch(
         64 => write::handle(state, arguments),
         94 => exit_group::handle(arguments[0]),
         96 => Ok(set_tid_address::handle(state, arguments[0])),
+        134 => rt_sigaction::handle(state, arguments),
         135 => Ok(rt_sigprocmask::handle(state, arguments)),
         144 => setgid::handle(arguments[0]),
         146 => setuid::handle(arguments[0]),

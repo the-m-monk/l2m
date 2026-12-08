@@ -7,6 +7,8 @@ mod handoff;
 mod memory;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod rtld;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod signals;
 mod svcpatch;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod syscall;
