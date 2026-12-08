@@ -20,7 +20,15 @@ unsafe extern "C" {
     fn mach_port_deallocate(task: libc::mach_port_t, port: libc::mach_port_t) -> i32;
 }
 
-pub(super) fn check_guest_range(mut address: usize, length: usize, access: i32) -> bool {
+pub(super) fn check_guest_range(address: usize, length: usize, access: i32) -> bool {
+    check_range(address, length, access, false)
+}
+
+pub(super) fn check_guest_unmap_range(address: usize, length: usize) -> bool {
+    check_range(address, length, libc::PROT_NONE, true)
+}
+
+fn check_range(mut address: usize, length: usize, access: i32, allow_holes: bool) -> bool {
     let Some(end) = address.checked_add(length) else {
         return false;
     };
@@ -44,14 +52,20 @@ pub(super) fn check_guest_range(mut address: usize, length: usize, access: i32) 
         if object != 0 {
             unsafe { mach_port_deallocate(mach_task_self_, object) };
         }
+        if result == libc::KERN_INVALID_ADDRESS {
+            return allow_holes;
+        }
         if result != 0 || count != info.len() as u32 {
             return false;
+        }
+        if start >= end as u64 {
+            return allow_holes;
         }
         let next = start
             .checked_add(size)
             .and_then(|next| usize::try_from(next).ok())
             .filter(|next| *next > address);
-        if start > address as u64
+        if (!allow_holes && start > address as u64)
             || info[1] as u32 != GUEST_TAG
             || info[0] & access != access
             || next.is_none()

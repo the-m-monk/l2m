@@ -36,6 +36,7 @@ impl Drop for Heap {
         let current = *self.current.get_mut();
         if let Some(end) = self.page_end(current)
             && end > self.start
+            && memory::check_guest_unmap_range(self.start, end - self.start)
         {
             unsafe {
                 mach_vm_deallocate(
@@ -74,9 +75,10 @@ pub(super) fn handle(state: &State, address: u64) -> u64 {
             return current as u64;
         }
     } else if new_end < old_end
-        && unsafe {
-            mach_vm_deallocate(mach_task_self_, new_end as u64, (old_end - new_end) as u64)
-        } != 0
+        && (!memory::check_guest_unmap_range(new_end, old_end - new_end)
+            || unsafe {
+                mach_vm_deallocate(mach_task_self_, new_end as u64, (old_end - new_end) as u64)
+            } != 0)
     {
         return current as u64;
     }

@@ -12,6 +12,7 @@ mod getuid;
 mod ioctl;
 mod mmap;
 mod mprotect;
+mod munmap;
 mod newfstatat;
 mod openat;
 mod ppoll;
@@ -113,6 +114,7 @@ pub(super) fn dispatch(
         175 => Ok(geteuid::handle()),
         176 => Ok(getgid::handle()),
         214 => Ok(brk::handle(state, arguments[0])),
+        215 => munmap::handle(state, arguments),
         222 => mmap::handle(state, arguments),
         226 => mprotect::handle(state, arguments),
         _ => Err("Unimplemented Linux syscall"),
