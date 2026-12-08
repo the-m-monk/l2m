@@ -4,6 +4,7 @@ mod fcntl;
 mod fs;
 mod getcwd;
 mod getgid;
+mod getpgid;
 mod getpid;
 mod getppid;
 mod getuid;
@@ -79,6 +80,7 @@ pub(super) fn dispatch(
         135 => Ok(rt_sigprocmask::handle(state, arguments)),
         144 => setgid::handle(arguments[0]),
         146 => setuid::handle(arguments[0]),
+        155 => getpgid::handle(arguments[0]),
         160 => uname::handle(arguments[0]),
         172 => Ok(getpid::handle()),
         173 => Ok(getppid::handle()),
