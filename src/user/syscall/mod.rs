@@ -1,4 +1,5 @@
 mod brk;
+mod exit_group;
 mod getgid;
 mod getpid;
 mod getuid;
@@ -39,6 +40,7 @@ pub(super) fn dispatch(
 ) -> Result<u64, &'static str> {
     match number {
         64 => write::handle(state, arguments),
+        94 => exit_group::handle(arguments[0]),
         96 => Ok(set_tid_address::handle(state, arguments[0])),
         135 => Ok(rt_sigprocmask::handle(state, arguments)),
         144 => setgid::handle(arguments[0]),
