@@ -22,6 +22,7 @@ mod setpgid;
 mod setuid;
 mod uname;
 mod write;
+mod writev;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -75,6 +76,7 @@ pub(super) fn dispatch(
         29 => ioctl::handle(arguments),
         56 => openat::handle(state, arguments),
         64 => write::handle(state, arguments),
+        66 => writev::handle(state, arguments),
         79 => newfstatat::handle(state, arguments),
         94 => exit_group::handle(arguments[0]),
         96 => Ok(set_tid_address::handle(state, arguments[0])),

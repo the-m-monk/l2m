@@ -14,6 +14,13 @@ pub(super) fn handle(state: &State, arguments: [u64; 6]) -> Result<u64, &'static
         return Ok((-14_i64) as u64);
     }
     let result = unsafe { libc::write(fd, buffer as *const libc::c_void, length) };
+    native_result(result, "write: unrecognised Darwin errno")
+}
+
+pub(super) fn native_result(
+    result: libc::ssize_t,
+    unknown: &'static str,
+) -> Result<u64, &'static str> {
     if result >= 0 {
         return Ok(result as u64);
     }
@@ -30,6 +37,7 @@ pub(super) fn handle(state: &State, arguments: [u64; 6]) -> Result<u64, &'static
         libc::EINVAL => 22,
         libc::EFBIG => 27,
         libc::ENOSPC => 28,
+        libc::EROFS => 30,
         libc::EPIPE => 32,
         libc::EDESTADDRREQ => 89,
         libc::ENOTSUP => 95,
@@ -40,7 +48,7 @@ pub(super) fn handle(state: &State, arguments: [u64; 6]) -> Result<u64, &'static
         libc::ENOTCONN => 107,
         libc::ETIMEDOUT => 110,
         libc::EDQUOT => 122,
-        _ => return Err("write: unrecognised Darwin errno"),
+        _ => return Err(unknown),
     };
     Ok((-i64::from(error)) as u64)
 }
