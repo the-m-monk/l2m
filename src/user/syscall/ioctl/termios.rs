@@ -1,3 +1,4 @@
+use super::memory;
 use nix::libc;
 
 #[repr(C)]
@@ -115,17 +116,129 @@ fn flags(
     }
 }
 
+const RATES: [libc::speed_t; 31] = [
+    0, 50, 75, 110, 134, 150, 200, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600,
+    115200, 230400, 460800, 500000, 576000, 921600, 1000000, 1152000, 1500000, 2000000, 2500000,
+    3000000, 3500000, 4000000,
+];
+
 fn baud(speed: libc::speed_t) -> Result<u32, &'static str> {
-    const RATES: [libc::speed_t; 31] = [
-        0, 50, 75, 110, 134, 150, 200, 300, 600, 1200, 1800, 2400, 4800, 9600, 19200, 38400, 57600,
-        115200, 230400, 460800, 500000, 576000, 921600, 1000000, 1152000, 1500000, 2000000,
-        2500000, 3000000, 3500000, 4000000,
-    ];
     match RATES.iter().position(|rate| *rate == speed) {
         Some(index @ 0..=15) => Ok(index as u32),
         Some(index) => Ok(0x1000 | (index as u32 - 15)),
         None => Err("TCGETS: native baud rate has no Linux encoding"),
     }
+}
+
+fn native_flags(
+    guest: u32,
+    map: &[(libc::tcflag_t, u32)],
+    fields: u32,
+    error: &'static str,
+) -> Result<libc::tcflag_t, &'static str> {
+    let mut known = fields;
+    let mut native = 0;
+    for &(host, linux) in map {
+        if linux & fields != 0 {
+            continue;
+        }
+        known |= linux;
+        if guest & linux != 0 {
+            native |= host;
+        }
+    }
+    if guest & !known != 0 {
+        Err(error)
+    } else {
+        Ok(native)
+    }
+}
+
+fn native_baud(code: u32) -> Result<libc::speed_t, &'static str> {
+    if code & !0x100f != 0 || code == 0x1000 {
+        return Err("TCSETS: unsupported Linux baud rate encoding");
+    }
+    let index = if code & 0x1000 != 0 {
+        (code & 0xf) + 15
+    } else {
+        code
+    };
+    RATES
+        .get(index as usize)
+        .copied()
+        .ok_or("TCSETS: unsupported Linux baud rate encoding")
+}
+
+fn apply(guest: &Termios, native: &mut libc::termios) -> Result<(), &'static str> {
+    translate(native)?;
+    if guest.line != 0 {
+        return Err("TCSETS: unsupported Linux line discipline");
+    }
+    if guest.characters[7] != 0 || guest.characters[17..].iter().any(|byte| *byte != 0) {
+        return Err("TCSETS: unsupported Linux control-character slots");
+    }
+    native.c_iflag = native_flags(
+        guest.input,
+        &INPUT,
+        0,
+        "TCSETS: unsupported Linux input flags",
+    )?;
+    native.c_oflag = native_flags(
+        guest.output,
+        &OUTPUT,
+        0x1800,
+        "TCSETS: unsupported Linux output flags",
+    )?;
+    native.c_oflag |= match guest.output & 0x1800 {
+        0 => 0,
+        0x800 => libc::TAB1,
+        0x1000 => libc::TAB2,
+        0x1800 => libc::OXTABS,
+        _ => unreachable!(),
+    };
+    native.c_cflag = native_flags(
+        guest.control,
+        &CONTROL,
+        0x900f_103f,
+        "TCSETS: unsupported Linux control flags",
+    )?;
+    native.c_cflag |= match guest.control & 0x30 {
+        0 => libc::CS5,
+        0x10 => libc::CS6,
+        0x20 => libc::CS7,
+        0x30 => libc::CS8,
+        _ => unreachable!(),
+    };
+    if guest.control & 0x8000_0000 != 0 {
+        native.c_cflag |= libc::CRTSCTS;
+    }
+    native.c_ospeed = native_baud(guest.control & 0x100f)?;
+    let input_baud = (guest.control >> 16) & 0x100f;
+    native.c_ispeed = if input_baud == 0 {
+        native.c_ospeed
+    } else {
+        native_baud(input_baud)?
+    };
+    native.c_lflag = (native.c_lflag & libc::NOKERNINFO)
+        | native_flags(
+            guest.local,
+            &LOCAL,
+            0,
+            "TCSETS: unsupported Linux local flags",
+        )?;
+    for (host, linux) in CHARACTERS {
+        let value = guest.characters[linux];
+        native.c_cc[host] = if matches!(host, libc::VMIN | libc::VTIME) {
+            value
+        } else if value == 0 {
+            libc::_POSIX_VDISABLE
+        } else if value == libc::_POSIX_VDISABLE {
+            return Err("TCSETS: active 0xff control characters have no Darwin representation");
+        } else {
+            value
+        };
+    }
+    Ok(())
 }
 
 fn translate(native: &libc::termios) -> Result<Termios, &'static str> {
@@ -206,4 +319,30 @@ pub(super) fn get(fd: libc::c_int, buffer: u64) -> Result<u64, &'static str> {
         return Err("TCGETS: unsupported native line discipline");
     }
     super::copy_result(buffer, translate(&native)?)
+}
+
+pub(super) fn set(fd: libc::c_int, buffer: u64) -> Result<u64, &'static str> {
+    let mut native = unsafe { std::mem::zeroed() };
+    if unsafe { libc::tcgetattr(fd, &mut native) } != 0 {
+        return super::native_error();
+    }
+    let Ok(address) = usize::try_from(buffer) else {
+        return Ok((-14_i64) as u64);
+    };
+    if !memory::check_guest_range(address, std::mem::size_of::<Termios>(), libc::PROT_READ) {
+        return Ok((-14_i64) as u64);
+    }
+    let guest = unsafe { std::ptr::read_unaligned(address as *const Termios) };
+    let mut discipline: libc::c_int = 0;
+    if unsafe { libc::ioctl(fd, libc::TIOCGETD, &mut discipline) } < 0 {
+        return super::native_error();
+    }
+    if discipline != 0 {
+        return Err("TCSETS: unsupported native line discipline");
+    }
+    apply(&guest, &mut native)?;
+    if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &native) } != 0 {
+        return super::native_error();
+    }
+    Ok(0)
 }
