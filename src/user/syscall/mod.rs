@@ -1,5 +1,6 @@
 mod brk;
 mod exit_group;
+mod fs;
 mod getcwd;
 mod getgid;
 mod getpid;
@@ -9,6 +10,7 @@ mod ioctl;
 mod mmap;
 mod mprotect;
 mod newfstatat;
+mod openat;
 mod rt_sigaction;
 mod rt_sigprocmask;
 mod set_tid_address;
@@ -34,7 +36,7 @@ pub(super) struct State {
     signal_actions: [rt_sigaction::Slot; 64],
     heap: brk::Heap,
     page_size: usize,
-    root: newfstatat::Root,
+    root: fs::Root,
 }
 
 impl State {
@@ -44,7 +46,7 @@ impl State {
         page_size: usize,
         prefix: &std::path::Path,
     ) -> std::io::Result<Self> {
-        let root = newfstatat::Root::new(prefix)?;
+        let root = fs::Root::new(prefix)?;
         root.set_working_directory()?;
         Ok(Self {
             tid,
@@ -66,6 +68,7 @@ pub(super) fn dispatch(
     match number {
         17 => getcwd::handle(state, arguments),
         29 => ioctl::handle(arguments),
+        56 => openat::handle(state, arguments),
         64 => write::handle(state, arguments),
         79 => newfstatat::handle(state, arguments),
         94 => exit_group::handle(arguments[0]),
