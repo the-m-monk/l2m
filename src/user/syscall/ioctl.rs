@@ -2,6 +2,7 @@ use super::super::memory;
 use nix::libc;
 
 const TIOCGPGRP: u32 = 0x540f;
+const TIOCSPGRP: u32 = 0x5410;
 const TIOCGWINSZ: u32 = 0x5413;
 
 pub(super) fn handle(arguments: [u64; 6]) -> Result<u64, &'static str> {
@@ -17,6 +18,22 @@ pub(super) fn handle(arguments: [u64; 6]) -> Result<u64, &'static str> {
                 return native_error();
             }
             copy_result(buffer, group)
+        }
+        TIOCSPGRP => {
+            if unsafe { libc::isatty(fd) } == 0 {
+                return native_error();
+            }
+            let Ok(address) = usize::try_from(buffer) else {
+                return Ok((-14_i64) as u64);
+            };
+            if !memory::check_guest_range(address, std::mem::size_of::<i32>(), libc::PROT_READ) {
+                return Ok((-14_i64) as u64);
+            }
+            let group = unsafe { std::ptr::read_unaligned(address as *const i32) };
+            if unsafe { libc::ioctl(fd, libc::TIOCSPGRP, &group) } < 0 {
+                return native_error();
+            }
+            Ok(0)
         }
         TIOCGWINSZ => {
             let mut native: libc::winsize = unsafe { std::mem::zeroed() };
@@ -40,6 +57,7 @@ pub(super) fn handle(arguments: [u64; 6]) -> Result<u64, &'static str> {
 fn native_error() -> Result<u64, &'static str> {
     let error = match unsafe { *libc::__error() } {
         libc::EPERM => 1,
+        libc::ESRCH => 3,
         libc::EINTR => 4,
         libc::EIO => 5,
         libc::ENXIO => 6,
