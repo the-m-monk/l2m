@@ -1,4 +1,5 @@
 mod brk;
+mod close;
 mod exit_group;
 mod fcntl;
 mod fs;
@@ -94,6 +95,7 @@ pub(super) fn dispatch(
         25 => fcntl::handle(arguments),
         29 => ioctl::handle(arguments),
         56 => openat::handle(state, arguments),
+        57 => close::handle(arguments[0]),
         63 => read::handle(state, arguments),
         64 => write::handle(state, arguments),
         66 => writev::handle(state, arguments),
