@@ -1,11 +1,13 @@
+use super::{State, fs::Error};
 use nix::libc;
 
 const F_SETFD: u32 = 2;
 const F_DUPFD_CLOEXEC: u32 = 1030;
 const FD_CLOEXEC: u32 = 1;
 
-pub(super) fn handle(arguments: [u64; 6]) -> Result<u64, &'static str> {
+pub(super) fn handle(state: &State, arguments: [u64; 6]) -> Result<u64, &'static str> {
     let [fd, command, argument, ..] = arguments;
+    let duplicate = command as u32 == F_DUPFD_CLOEXEC;
     let (command, argument) = match command as u32 {
         F_DUPFD_CLOEXEC => (
             libc::F_DUPFD_CLOEXEC,
@@ -29,6 +31,13 @@ pub(super) fn handle(arguments: [u64; 6]) -> Result<u64, &'static str> {
     };
     let result = unsafe { libc::fcntl(fd as libc::c_int, command, argument) };
     if result >= 0 {
+        if duplicate && let Err(error) = state.directories.duplicate(fd as i32, result) {
+            unsafe { libc::close(result) };
+            return match error {
+                Error::Linux(error) => Ok((-i64::from(error)) as u64),
+                Error::Unsupported(reason) => Err(reason),
+            };
+        }
         return Ok(result as u64);
     }
     let error = match unsafe { *libc::__error() } {

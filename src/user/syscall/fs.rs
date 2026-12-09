@@ -25,6 +25,10 @@ pub(super) struct Root {
 }
 
 impl Root {
+    pub(super) fn is_root(&self, stat: &libc::stat) -> bool {
+        stat.st_dev == self.device && stat.st_ino == self.inode
+    }
+
     pub(super) fn set_working_directory(&self) -> io::Result<()> {
         if unsafe { libc::fchdir(self.fd.as_raw_fd()) } != 0 {
             return Err(io::Error::last_os_error());

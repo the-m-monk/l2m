@@ -5,6 +5,7 @@ mod exit_group;
 mod fcntl;
 mod fs;
 mod getcwd;
+mod getdents64;
 mod geteuid;
 mod getgid;
 mod getpgid;
@@ -62,6 +63,7 @@ pub(super) struct State {
     heap: brk::Heap,
     page_size: usize,
     root: fs::Root,
+    directories: getdents64::Directories,
 }
 
 impl State {
@@ -82,6 +84,7 @@ impl State {
             heap: brk::Heap::new(program_break, page_size),
             page_size,
             root,
+            directories: getdents64::Directories::new(),
         })
     }
 }
@@ -93,10 +96,11 @@ pub(super) fn dispatch(
 ) -> Result<u64, &'static str> {
     match number {
         17 => getcwd::handle(state, arguments),
-        25 => fcntl::handle(arguments),
+        25 => fcntl::handle(state, arguments),
         29 => ioctl::handle(arguments),
         56 => openat::handle(state, arguments),
-        57 => close::handle(arguments[0]),
+        57 => close::handle(state, arguments[0]),
+        61 => getdents64::handle(state, arguments),
         63 => read::handle(state, arguments),
         64 => write::handle(state, arguments),
         66 => writev::handle(state, arguments),
